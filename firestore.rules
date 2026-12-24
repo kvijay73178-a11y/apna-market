@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function myUser() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && myUser().role == 'admin'; }
+    function isDelivery() { return signedIn() && myUser().role == 'delivery'; }
+    match /products/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'customer';
+      allow update: if signedIn() && (isAdmin() || (request.auth.uid == uid && request.resource.data.role == resource.data.role));
+      allow delete: if isAdmin();
+    }
+    match /orders/{id} {
+      allow create: if signedIn() && request.resource.data.customerUid == request.auth.uid;
+      allow read: if signedIn() && (isAdmin() || resource.data.customerUid == request.auth.uid || (isDelivery() && resource.data.deliveryUid == request.auth.uid));
+      allow update: if isAdmin() || (isDelivery() && resource.data.deliveryUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveryLocation','status']));
+      allow delete: if isAdmin();
+    }
+  }
+}
